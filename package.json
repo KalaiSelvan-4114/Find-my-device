@@ -1,0 +1,14 @@
+{
+  "name": "live-location-share",
+  "version": "1.0.0",
+  "description": "Share mobile live location to another device in real time",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>View Location — /view</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="view-page">
+  <div id="keyOverlay" class="key-overlay hidden">
+    <form id="keyForm" class="entry-form key-overlay-form">
+      <h2>View Location</h2>
+      <p class="subtitle">Endpoint: <code>/view</code></p>
+      <label for="secretKey">Secret key</label>
+      <input type="password" id="secretKey" placeholder="Enter secret key" autocomplete="off" required>
+      <button type="submit" class="btn btn-primary btn-large">View on map</button>
+    </form>
+  </div>
+
+  <div class="view-header">
+    <div class="view-info">
+      <h1>Live Location</h1>
+      <p id="sessionInfo">Connected</p>
+    </div>
+    <div id="liveBadge" class="live-badge offline">
+      <span class="pulse"></span>
+      <span id="liveText">Waiting for device</span>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="view-footer">
+    <div class="footer-stat">
+      <span class="stat-label">Coordinates</span>
+      <span id="coordsDisplay">—</span>
+    </div>
+    <div class="footer-stat">
+      <span class="stat-label">Accuracy</span>
+      <span id="accuracyDisplay">—</span>
+    </div>
+    <div class="footer-stat">
+      <span class="stat-label">Last update</span>
+      <span id="timeDisplay">—</span>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    let secretKey = (params.get('key') || localStorage.getItem('locationSecretKey') || '').trim();
+
+    const keyOverlay = document.getElementById('keyOverlay');
+    const keyForm = document.getElementById('keyForm');
+    const secretKeyInput = document.getElementById('secretKey');
+    const sessionInfo = document.getElementById('sessionInfo');
+    const liveBadge = document.getElementById('liveBadge');
+    const liveText = document.getElementById('liveText');
+    const coordsDisplay = document.getElementById('coordsDisplay');
+    const accuracyDisplay = document.getElementById('accuracyDisplay');
+    const timeDisplay = document.getElementById('timeDisplay');
+
+    const map = L.map('map', { zoomControl: true }).setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    }).addTo(map);
+
+    let marker = null;
+    let accuracyCircle = null;
+    let pathLine = L.polyline([], { color: '#6366f1', weight: 3, opacity: 0.7 }).addTo(map);
+    let hasCentered = false;
+    let isLive = false;
+    let socket = null;
+
+    function setLive(active, label) {
+      isLive = active;
+      liveBadge.className = active ? 'live-badge online' : 'live-badge offline';
+      liveText.textContent = label || (active ? 'Live' : 'Waiting for device');
+    }
+
+    function updateMap(data) {
+      const { lat, lng, accuracy, updatedAt } = data;
+      const latlng = [lat, lng];
+
+      coordsDisplay.textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      accuracyDisplay.textContent = accuracy != null ? `±${Math.round(accuracy)} m` : '—';
+      timeDisplay.textContent = new Date(updatedAt).toLocaleString();
+
+      if (!marker) {
+        marker = L.marker(latlng, {
+          icon: L.divIcon({
+            className: 'custom-marker',
+            html: '<div class="marker-pin"></div>',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+          }),
+        }).addTo(map);
+      } else {
+        marker.setLatLng(latlng);
+      }
+
+      if (accuracyCircle) map.removeLayer(accuracyCircle);
+      if (accuracy) {
+        accuracyCircle = L.circle(latlng, { radius: accuracy, color: '#6366f1', fillOpacity: 0.1 }).addTo(map);
+      }
+
+      pathLine.addLatLng(latlng);
+
+      if (!hasCentered) {
+        map.setView(latlng, 16);
+        hasCentered = true;
+      } else {
+        map.panTo(latlng);
+      }
+
+      setLive(isLive, isLive ? 'Live' : 'Last known location');
+    }
+
+    function connectViewer() {
+      localStorage.setItem('locationSecretKey', secretKey);
+      keyOverlay.classList.add('hidden');
+
+      socket = io();
+
+      socket.emit('join', { key: secretKey, as: 'viewer' }, (res) => {
+        if (!res.ok) {
+          sessionInfo.textContent = res.error;
+          setLive(false, 'Wrong key');
+          keyOverlay.classList.remove('hidden');
+          return;
+        }
+
+        if (res.location) {
+          updateMap(res.location);
+          setLive(res.sharing, res.sharing ? 'Live' : 'Last known location');
+        } else {
+          setLive(false, 'No location yet');
+        }
+      });
+
+      socket.on('location-update', (data) => {
+        updateMap(data);
+        setLive(true, 'Live');
+      });
+
+      socket.on('sharing-status', ({ sharing }) => {
+        if (sharing) {
+          setLive(true, 'Live');
+        } else if (marker) {
+          setLive(false, 'Last known location');
+        } else {
+          setLive(false, 'Device offline');
+        }
+      });
+    }
+
+    keyForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      secretKey = secretKeyInput.value.trim();
+      if (!secretKey) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set('key', secretKey);
+      window.history.replaceState({}, '', url);
+      connectViewer();
+    });
+
+    if (!secretKey) {
+      keyOverlay.classList.remove('hidden');
+      if (localStorage.getItem('locationSecretKey')) {
+        secretKeyInput.value = localStorage.getItem('locationSecretKey');
+      }
+    } else {
+      connectViewer();
+    }
+  </script>
+</body>
+</html>

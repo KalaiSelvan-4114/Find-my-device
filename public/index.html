@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Location Share</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="container narrow">
+    <header class="hero">
+      <div class="logo">📍</div>
+      <h1>Live Location Share</h1>
+      <p class="subtitle">Two devices, one secret key</p>
+    </header>
+
+    <div class="endpoint-cards">
+      <a href="/share" class="card endpoint-card">
+        <span class="endpoint-icon">📱</span>
+        <h2>/share</h2>
+        <p>Open on the <strong>mobile</strong> to send live GPS location.</p>
+      </a>
+      <a href="/view" class="card endpoint-card">
+        <span class="endpoint-icon">🗺️</span>
+        <h2>/view</h2>
+        <p>Open on the <strong>other device</strong> to watch location on a map.</p>
+      </a>
+    </div>
+
+    <section class="steps compact">
+      <ol>
+        <li>Mobile → <a href="/share">/share</a></li>
+        <li>Other device → <a href="/view">/view</a></li>
+        <li>Enter the same secret key on both, then start sharing.</li>
+      </ol>
+    </section>
+  </div>
+</body>
+</html>

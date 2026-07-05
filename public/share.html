@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Share Location — /share</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="share-page">
+  <div class="container narrow">
+    <header class="hero compact">
+      <div class="logo">📱</div>
+      <h1>Share Location</h1>
+      <p class="subtitle">Endpoint: <code>/share</code></p>
+    </header>
+
+
+
+    <div id="sharePanel">
+
+      <div id="statusCard" class="status-card waiting">
+        <div class="status-dot"></div>
+        <div>
+          <strong id="statusTitle">Ready</strong>
+          <p id="statusText">Tap below to send your live GPS to the other device.</p>
+        </div>
+      </div>
+
+      <div id="coordsPanel" class="coords-panel hidden">
+        <div class="coord-row">
+          <span>Latitude</span>
+          <span id="lat">—</span>
+        </div>
+        <div class="coord-row">
+          <span>Longitude</span>
+          <span id="lng">—</span>
+        </div>
+        <div class="coord-row">
+          <span>Accuracy</span>
+          <span id="accuracy">—</span>
+        </div>
+        <div class="coord-row">
+          <span>Last update</span>
+          <span id="updated">—</span>
+        </div>
+      </div>
+
+      <button id="startBtn" class="btn btn-accent btn-large">Start</button>
+
+      <button id="stopBtn" class="btn btn-danger btn-large hidden">Stop sharing</button>
+    </div>
+
+    <p class="note">Location is sent only while this page is open.</p>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    // SECRET_KEY is fixed on server side; do not ask user for it.
+
+    // Optional backward compatibility with ?key=... (if provided, it will still work).
+    let secretKey = (params.get('key') || '').trim() || 'Kalai@5456';
+
+
+
+    // sharePanel is kept for layout only
+    const sharePanel = document.getElementById('sharePanel');
+
+
+    const statusCard = document.getElementById('statusCard');
+    const statusTitle = document.getElementById('statusTitle');
+    const statusText = document.getElementById('statusText');
+    const coordsPanel = document.getElementById('coordsPanel');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const latEl = document.getElementById('lat');
+    const lngEl = document.getElementById('lng');
+    const accuracyEl = document.getElementById('accuracy');
+    const updatedEl = document.getElementById('updated');
+
+    const socket = io();
+    let watchId = null;
+    let joined = false;
+
+
+
+    function setStatus(type, title, text) {
+      statusCard.className = `status-card ${type}`;
+      statusTitle.textContent = title;
+      statusText.textContent = text;
+    }
+
+    function formatCoord(n) {
+      return n != null ? n.toFixed(6) : '—';
+    }
+
+    function sendPosition(pos) {
+      const { latitude, longitude, accuracy, speed, heading } = pos.coords;
+      latEl.textContent = formatCoord(latitude);
+      lngEl.textContent = formatCoord(longitude);
+      accuracyEl.textContent = accuracy != null ? `${Math.round(accuracy)} m` : '—';
+      updatedEl.textContent = new Date().toLocaleTimeString();
+
+      socket.emit('location-update', {
+        lat: latitude,
+        lng: longitude,
+        accuracy,
+        speed,
+        heading,
+      });
+    }
+
+    function onGeoError(err) {
+      let msg = 'Could not get location.';
+      if (err.code === 1) msg = 'Location permission denied. Enable GPS in browser settings.';
+      else if (err.code === 2) msg = 'Location unavailable. Check that GPS is on.';
+      else if (err.code === 3) msg = 'Location request timed out. Try again outdoors.';
+      setStatus('error', 'Location error', msg);
+      stopSharing();
+    }
+
+    function joinThenShare() {
+      socket.emit('join', { key: secretKey, as: 'sharer' }, (res) => {
+
+        if (!res.ok) {
+          setStatus('error', 'Wrong key', res.error);
+          startBtn.disabled = true;
+          return;
+        }
+        joined = true;
+
+        socket.emit('start-sharing', () => {
+          setStatus('active', 'Sharing live', 'Your location is visible on the other device.');
+          coordsPanel.classList.remove('hidden');
+          startBtn.classList.add('hidden');
+          stopBtn.classList.remove('hidden');
+
+          watchId = navigator.geolocation.watchPosition(sendPosition, onGeoError, {
+            enableHighAccuracy: true,
+            maximumAge: 0,
+            timeout: 15000,
+          });
+        });
+      });
+    }
+
+    function startSharing() {
+      if (!navigator.geolocation) {
+        setStatus('error', 'Not supported', 'Geolocation is not supported on this browser.');
+        return;
+      }
+      joinThenShare();
+    }
+
+    function stopSharing() {
+      if (watchId != null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      if (joined) socket.emit('stop-sharing');
+      setStatus('waiting', 'Stopped', 'Location sharing has stopped.');
+      startBtn.classList.remove('hidden');
+      stopBtn.classList.add('hidden');
+    }
+
+    // auto-start sharing (no extra click)
+    startSharing();
+
+    stopBtn.addEventListener('click', stopSharing);
+
+    window.addEventListener('beforeunload', () => {
+      if (watchId != null) socket.emit('stop-sharing');
+    });
+  </script>
+</body>
+</html>
